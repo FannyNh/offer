@@ -1,18 +1,18 @@
 package com.thirdmoira.offer_backend.api;
 
 import com.thirdmoira.offer_backend.api.rest.ApiServiceCategoryList;
-import com.thirdmoira.offer_backend.data.exceptions.UnauthorizedException;
+import com.thirdmoira.offer_backend.api.rest.ApiServiceCategory;
+import com.thirdmoira.offer_backend.api.rest.ApiServiceCategoryRequest;
+import com.thirdmoira.offer_backend.api.security.AuthenticatedUser;
+import com.thirdmoira.offer_backend.data.exceptions.InvalidServiceCategoryException;
 import com.thirdmoira.offer_backend.data.mappers.ApiDomainServiceCategoryMapper;
 import com.thirdmoira.offer_backend.domain.ServiceCategoryService;
 import com.thirdmoira.offer_backend.domain.UserService;
 import com.thirdmoira.offer_backend.domain.models.ServiceCategory;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
@@ -29,23 +29,41 @@ public class ServiceCategoryController {
 
     @GetMapping(produces = "application/json")
     public ApiServiceCategoryList getServiceCategories() {
-        Long userId = getAuthenticatedUserId();
+        Long userId = AuthenticatedUser.id(userService);
         List<ServiceCategory> categories = serviceCategoryService.getCategoriesForUser(userId);
         ApiServiceCategoryList response = new ApiServiceCategoryList();
         response.setCategories(categories.stream().map(apiDomainServiceCategoryMapper::toApi).toList());
         return response;
     }
 
-    private Long getAuthenticatedUserId() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()) {
-            throw new UnauthorizedException("Authentication required");
+    @GetMapping(value = "/{id}", produces = "application/json")
+    public ApiServiceCategory getServiceCategory(@PathVariable Long id) {
+        return apiDomainServiceCategoryMapper.toApi(serviceCategoryService.getCategory(AuthenticatedUser.id(userService), id));
+    }
+
+    @PostMapping(consumes = "application/json", produces = "application/json")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiServiceCategory createServiceCategory(@RequestBody ApiServiceCategoryRequest request) {
+        return apiDomainServiceCategoryMapper.toApi(serviceCategoryService.create(
+                AuthenticatedUser.id(userService), categoryName(request)));
+    }
+
+    @PutMapping(value = "/{id}", consumes = "application/json", produces = "application/json")
+    public ApiServiceCategory updateServiceCategory(@PathVariable Long id, @RequestBody ApiServiceCategoryRequest request) {
+        return apiDomainServiceCategoryMapper.toApi(serviceCategoryService.update(
+                AuthenticatedUser.id(userService), id, categoryName(request)));
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteServiceCategory(@PathVariable Long id) {
+        serviceCategoryService.delete(AuthenticatedUser.id(userService), id);
+    }
+
+    private String categoryName(ApiServiceCategoryRequest request) {
+        if (request == null) {
+            throw new InvalidServiceCategoryException("Category name is required");
         }
-        Object principal = authentication.getPrincipal();
-        if (!(principal instanceof String)) {
-            throw new UnauthorizedException("Authentication required");
-        }
-        String uid = (String) principal;
-        return userService.getUserByUid(uid).getUserId();
+        return request.getName();
     }
 }

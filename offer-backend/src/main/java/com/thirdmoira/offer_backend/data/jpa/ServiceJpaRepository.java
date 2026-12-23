@@ -10,6 +10,7 @@ import java.util.Optional;
 
 public interface ServiceJpaRepository extends JpaRepository<ServiceEntity, Long> {
     Optional<ServiceEntity> findByIdAndUserUserId(Long id, Long userId);
+    List<ServiceEntity> findAllByUserUserId(Long userId);
 
     @Query("select distinct s from ServiceEntity s " +
             "join OfferItemEntity oi on oi.service = s " +

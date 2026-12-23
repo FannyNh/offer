@@ -25,6 +25,18 @@ export interface ServiceEditView {
     categoryName: string | null;
 }
 
+export interface ServiceRequest {
+    title: string;
+    description: string | null;
+    categoryId: number | null;
+}
+
+export interface ServiceCategoryAssignment {
+    serviceId: number;
+    categoryId: number | null;
+    categoryName: string | null;
+}
+
 export interface OfferEditView {
     id: number;
     userId: number;

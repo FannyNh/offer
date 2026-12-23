@@ -5,10 +5,12 @@ import com.thirdmoira.offer_backend.data.ServiceRepository;
 import com.thirdmoira.offer_backend.data.entities.ServiceCategoryEntity;
 import com.thirdmoira.offer_backend.data.entities.ServiceEntity;
 import com.thirdmoira.offer_backend.data.entities.UserEntity;
+import com.thirdmoira.offer_backend.data.exceptions.InvalidServiceException;
 import com.thirdmoira.offer_backend.data.exceptions.ServiceCategoryNotFoundException;
 import com.thirdmoira.offer_backend.data.exceptions.ServiceNotFoundException;
 import com.thirdmoira.offer_backend.domain.models.Service;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -26,7 +28,7 @@ public class ServiceService {
         user.setUserId(userId);
         entity.setUser(user);
         entity.setCategory(resolveCategoryEntity(userId, categoryId));
-        entity.setTitle(title);
+        entity.setTitle(validTitle(title));
         entity.setDescription(description);
         entity.setBasePrice(BigDecimal.ZERO);
         entity.setActive(true);
@@ -38,7 +40,7 @@ public class ServiceService {
                 .orElseThrow(() -> new ServiceNotFoundException("Service not found"));
 
         entity.setCategory(resolveCategoryEntity(userId, categoryId));
-        entity.setTitle(title);
+        entity.setTitle(validTitle(title));
         entity.setDescription(description);
         return serviceRepository.save(entity);
     }
@@ -62,11 +64,23 @@ public class ServiceService {
         return serviceRepository.findServicesByOfferId(offerId);
     }
 
+    @Transactional(readOnly = true)
+    public List<Service> getServicesForUser(Long userId) {
+        return serviceRepository.findServicesByUserId(userId);
+    }
+
     private ServiceCategoryEntity resolveCategoryEntity(Long userId, Long categoryId) {
         if (categoryId == null) {
             return null;
         }
         return serviceCategoryRepository.findEntityByIdAndUserId(categoryId, userId)
                 .orElseThrow(() -> new ServiceCategoryNotFoundException("Service category not found"));
+    }
+
+    private String validTitle(String title) {
+        if (title == null || title.isBlank()) {
+            throw new InvalidServiceException("Service title is required");
+        }
+        return title.strip();
     }
 }

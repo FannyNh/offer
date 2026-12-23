@@ -2,6 +2,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { getOffers } from "@/api/offerApi";
+import ServiceCatalog from "@/components/ServiceCatalog";
 
 interface Offer {
     id: number;
@@ -12,7 +13,7 @@ interface Offer {
 }
 
 const Dashboard = () => {
-    const { user, logout,backendUser } = useAuth();
+    const { user, logout } = useAuth();
     const navigate = useNavigate();
     const [offers, setOffers] = useState<Offer[]>([]);
     const [loading, setLoading] = useState(true);
@@ -85,6 +86,7 @@ const Dashboard = () => {
 
                 )}
             </div>
+            <ServiceCatalog />
         </div>
     );
 };
