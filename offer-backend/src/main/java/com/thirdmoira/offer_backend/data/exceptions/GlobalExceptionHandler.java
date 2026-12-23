@@ -11,8 +11,9 @@ import java.util.Map;
 @ControllerAdvice
 public class GlobalExceptionHandler {
 
-    @ExceptionHandler({EmailAlreadyExistException.class,NameAlreadyExistException.class})
-    public ResponseEntity<Map<String, Object>> handleAlreadyExistException(Exception ex) {
+    @ExceptionHandler({EmailAlreadyExistException.class, NameAlreadyExistException.class,
+            InvalidServiceCategoryException.class, InvalidServiceException.class})
+    public ResponseEntity<Map<String, Object>> handleBadRequestException(Exception ex) {
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
                 .body(Map.of(
@@ -35,7 +36,7 @@ public class GlobalExceptionHandler {
                 ));
     }
 
-    @ExceptionHandler({MeNotFoundException.class})
+    @ExceptionHandler({MeNotFoundException.class, ServiceCategoryInUseException.class})
     public ResponseEntity<Map<String, Object>> handleMeNotFoundException(Exception ex) {
         return ResponseEntity
                 .status(HttpStatus.CONFLICT)

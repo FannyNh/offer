@@ -1,9 +1,12 @@
 package com.thirdmoira.offer_backend.data.entities;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
 
 import java.math.BigDecimal;
@@ -47,7 +50,8 @@ public class ServiceEntity {
     private Boolean active;
 
     @Column(name = "meta")
-    private String meta;
+    @JdbcTypeCode(SqlTypes.JSON)
+    private JsonNode meta;
 
     @CreatedDate
     @Column(name = "created_at", insertable = false, updatable = false)

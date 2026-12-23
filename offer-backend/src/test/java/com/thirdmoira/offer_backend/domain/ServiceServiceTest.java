@@ -4,6 +4,7 @@ import com.thirdmoira.offer_backend.data.ServiceCategoryRepository;
 import com.thirdmoira.offer_backend.data.ServiceRepository;
 import com.thirdmoira.offer_backend.data.entities.ServiceCategoryEntity;
 import com.thirdmoira.offer_backend.data.entities.ServiceEntity;
+import com.thirdmoira.offer_backend.data.exceptions.InvalidServiceException;
 import com.thirdmoira.offer_backend.data.exceptions.ServiceCategoryNotFoundException;
 import com.thirdmoira.offer_backend.data.exceptions.ServiceNotFoundException;
 import com.thirdmoira.offer_backend.domain.models.Service;
@@ -16,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.util.Optional;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -73,6 +75,21 @@ class ServiceServiceTest {
     }
 
     @Test
+    void requiresAndTrimsServiceTitleOnCreateAndUpdate() {
+        Service created = new Service();
+        when(serviceRepository.save(any(ServiceEntity.class))).thenReturn(created);
+        serviceService.create(7L, null, "  Design Sprint  ", null);
+        ArgumentCaptor<ServiceEntity> captor = ArgumentCaptor.forClass(ServiceEntity.class);
+        verify(serviceRepository).save(captor.capture());
+        assertEquals("Design Sprint", captor.getValue().getTitle());
+
+        when(serviceRepository.findEntityByIdAndUserId(11L, 7L)).thenReturn(Optional.of(new ServiceEntity()));
+        assertThrows(InvalidServiceException.class, () -> serviceService.create(7L, null, " \t ", null));
+        assertThrows(InvalidServiceException.class, () -> serviceService.create(7L, null, null, null));
+        assertThrows(InvalidServiceException.class, () -> serviceService.update(7L, 11L, null, "  ", null));
+    }
+
+    @Test
     void should_throw_not_found_when_updating_unknown_service() {
         when(serviceRepository.findEntityByIdAndUserId(99L, 7L)).thenReturn(Optional.empty());
 
@@ -118,5 +135,32 @@ class ServiceServiceTest {
 
         assertEquals("Service category not found", ex.getMessage());
     }
-}
 
+    @Test
+    void listsServicesForTheRequestedOwner() {
+        Service service = new Service();
+        when(serviceRepository.findServicesByUserId(7L)).thenReturn(List.of(service));
+        assertEquals(List.of(service), serviceService.getServicesForUser(7L));
+    }
+
+    @Test
+    void updateAndPatchRejectForeignCategoryAndPermitNull() {
+        ServiceEntity entity = new ServiceEntity();
+        when(serviceRepository.findEntityByIdAndUserId(11L, 7L)).thenReturn(Optional.of(entity));
+        when(serviceCategoryRepository.findEntityByIdAndUserId(4L, 7L)).thenReturn(Optional.empty());
+        assertThrows(ServiceCategoryNotFoundException.class, () -> serviceService.update(7L, 11L, 4L, "T", "D"));
+        assertThrows(ServiceCategoryNotFoundException.class, () -> serviceService.updateCategory(7L, 11L, 4L));
+        serviceService.update(7L, 11L, null, "T", "D");
+        assertNull(entity.getCategory());
+        serviceService.updateCategory(7L, 11L, null);
+        assertNull(entity.getCategory());
+        verify(serviceRepository, org.mockito.Mockito.times(2)).save(entity);
+    }
+
+    @Test
+    void patchRejectsForeignServiceBeforeResolvingCategory() {
+        when(serviceRepository.findEntityByIdAndUserId(11L, 7L)).thenReturn(Optional.empty());
+        assertThrows(ServiceNotFoundException.class, () -> serviceService.updateCategory(7L, 11L, 4L));
+        org.mockito.Mockito.verifyNoInteractions(serviceCategoryRepository);
+    }
+}

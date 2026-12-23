@@ -32,6 +32,12 @@ public class ServiceRepository {
                 .toList();
     }
 
+    public List<Service> findServicesByUserId(Long userId) {
+        return jpaRepository.findAllByUserUserId(userId).stream()
+                .map(entityDomainServiceMapper::toDomain)
+                .toList();
+    }
+
     public void delete(ServiceEntity entity) {
         jpaRepository.delete(entity);
     }
