@@ -63,3 +63,11 @@ Use these rules as the default baseline for backend implementation quality.
 - Use descriptive test names that communicate business scenarios.
 - Refactor opportunistically only when it improves clarity without expanding scope.
 
+## 11) Request Validation and Controller Responsibilities
+- Keep controllers focused on HTTP concerns: request binding, input validation, delegation, and response mapping.
+- Use Jakarta Bean Validation (@Valid, @NotNull, @NotBlank, etc.) to validate request DTOs.
+- Let Spring handle missing or null @RequestBody payloads through its HTTP request binding mechanism.
+- Avoid redundant manual null-check methods in controllers when the framework already guarantees the request is present.
+- Keep structural validation in API request DTOs and business invariants in the Domain layer.
+- Do not duplicate validation across layers unless each layer has a distinct responsibility or needs to protect its own boundary.
+- Ensure consistent HTTP error responses for validation and binding failures.

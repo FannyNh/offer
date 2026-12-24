@@ -180,6 +180,24 @@ class CategoryAndServiceHttpTest {
     }
 
     @Test
+    void serviceWritesRejectMissingNullAndMalformedBodies() throws Exception {
+        List<String> bodies = List.of("", "null", "{");
+        for (String body : bodies) {
+            List<MockHttpServletRequestBuilder> requests = List.of(
+                    post("/api/services"), put("/api/services/11"), patch("/api/services/11/category"));
+            for (MockHttpServletRequestBuilder request : requests) {
+                mvc.perform(request.contentType("application/json").content(body))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.status").value(400))
+                        .andExpect(jsonPath("$.error").value("Bad Request"))
+                        .andExpect(jsonPath("$.message").value("Request body is missing or malformed"))
+                        .andExpect(jsonPath("$.timestamp").exists());
+            }
+        }
+        verifyNoInteractions(users, categoryRepository, serviceRepository);
+    }
+
+    @Test
     void allTouchedEndpointsRejectAnonymousAuthentication() throws Exception {
         SecurityContextHolder.getContext().setAuthentication(new AnonymousAuthenticationToken(
                 "key", "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")));
