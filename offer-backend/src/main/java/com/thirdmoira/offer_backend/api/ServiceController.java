@@ -5,10 +5,10 @@ import com.thirdmoira.offer_backend.api.rest.ApiServiceCategoryUpdateRequest;
 import com.thirdmoira.offer_backend.api.rest.ApiServiceCategoryView;
 import com.thirdmoira.offer_backend.api.rest.ApiServiceView;
 import com.thirdmoira.offer_backend.api.security.AuthenticatedUser;
-import com.thirdmoira.offer_backend.data.exceptions.InvalidServiceException;
 import com.thirdmoira.offer_backend.domain.ServiceService;
 import com.thirdmoira.offer_backend.domain.UserService;
 import com.thirdmoira.offer_backend.domain.models.Service;
+import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -31,8 +31,7 @@ public class ServiceController {
     }
 
     @PostMapping(consumes = "application/json", produces = "application/json")
-    public ApiServiceView createService(@RequestBody ApiCreateOrUpdateServiceRequest request) {
-        requireRequest(request);
+    public ApiServiceView createService(@Valid @RequestBody ApiCreateOrUpdateServiceRequest request) {
         Long userId = AuthenticatedUser.id(userService);
         Service service = serviceService.create(
                 userId,
@@ -45,8 +44,7 @@ public class ServiceController {
 
     @PutMapping(value = "/{serviceId}", consumes = "application/json", produces = "application/json")
     public ApiServiceView updateService(@PathVariable Long serviceId,
-                                        @RequestBody ApiCreateOrUpdateServiceRequest request) {
-        requireRequest(request);
+                                        @Valid @RequestBody ApiCreateOrUpdateServiceRequest request) {
         Long userId = AuthenticatedUser.id(userService);
         Service service = serviceService.update(
                 userId,
@@ -66,8 +64,7 @@ public class ServiceController {
 
     @PatchMapping(value = "/{serviceId}/category", consumes = "application/json", produces = "application/json")
     public ApiServiceCategoryView updateServiceCategory(@PathVariable Long serviceId,
-                                                        @RequestBody ApiServiceCategoryUpdateRequest request) {
-        requireCategoryUpdateRequest(request);
+                                                        @Valid @RequestBody ApiServiceCategoryUpdateRequest request) {
         Long userId = AuthenticatedUser.id(userService);
         Service service = serviceService.updateCategory(userId, serviceId, request.getCategoryId());
         return toApiServiceCategoryView(service);
@@ -89,17 +86,5 @@ public class ServiceController {
         response.setCategoryId(service.getCategoryId());
         response.setCategoryName(service.getCategoryName());
         return response;
-    }
-
-    private void requireRequest(ApiCreateOrUpdateServiceRequest request) {
-        if (request == null) {
-            throw new InvalidServiceException("Service details are required");
-        }
-    }
-
-    private void requireCategoryUpdateRequest(ApiServiceCategoryUpdateRequest request) {
-        if (request == null) {
-            throw new InvalidServiceException("Service category update is required");
-        }
     }
 }
