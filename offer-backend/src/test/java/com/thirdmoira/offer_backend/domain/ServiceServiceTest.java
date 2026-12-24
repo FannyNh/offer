@@ -5,6 +5,7 @@ import com.thirdmoira.offer_backend.data.ServiceRepository;
 import com.thirdmoira.offer_backend.data.entities.ServiceCategoryEntity;
 import com.thirdmoira.offer_backend.data.entities.ServiceEntity;
 import com.thirdmoira.offer_backend.data.exceptions.InvalidServiceException;
+import com.thirdmoira.offer_backend.data.exceptions.InvalidUnitException;
 import com.thirdmoira.offer_backend.data.exceptions.ServiceCategoryNotFoundException;
 import com.thirdmoira.offer_backend.data.exceptions.ServiceNotFoundException;
 import com.thirdmoira.offer_backend.domain.models.Service;
@@ -37,6 +38,10 @@ class ServiceServiceTest {
 
     @Mock
     private ServiceCategoryRepository serviceCategoryRepository;
+    @Mock
+    private TaxeService taxeService;
+    @Mock
+    private UnitService unitService;
 
     @Test
     void should_create_service_with_category_for_user() {
@@ -47,8 +52,10 @@ class ServiceServiceTest {
         Service created = new Service();
         created.setId(10L);
         when(serviceRepository.save(any(ServiceEntity.class))).thenReturn(created);
+        when(taxeService.requireTax(7L, 10L)).thenReturn(10L);
+        when(unitService.validateUnit(4L)).thenReturn(4L);
 
-        serviceService.create(7L, 2L, "Design Sprint", "5-day workshop");
+        serviceService.create(7L, 2L, 10L, 4L, "Design Sprint", "5-day workshop");
 
         ArgumentCaptor<ServiceEntity> captor = ArgumentCaptor.forClass(ServiceEntity.class);
         verify(serviceRepository).save(captor.capture());
@@ -58,6 +65,8 @@ class ServiceServiceTest {
         assertEquals("Design Sprint", saved.getTitle());
         assertEquals("5-day workshop", saved.getDescription());
         assertEquals(BigDecimal.ZERO, saved.getBasePrice());
+        assertEquals(10L, saved.getDefaultTaxId());
+        assertEquals(4L, saved.getUnitId());
     }
 
     @Test
@@ -65,8 +74,10 @@ class ServiceServiceTest {
         Service created = new Service();
         created.setId(10L);
         when(serviceRepository.save(any(ServiceEntity.class))).thenReturn(created);
+        when(taxeService.requireTax(7L, 10L)).thenReturn(10L);
+        when(unitService.validateUnit(null)).thenReturn(null);
 
-        serviceService.create(7L, null, "Design Sprint", "5-day workshop");
+        serviceService.create(7L, null, 10L, null, "Design Sprint", "5-day workshop");
 
         ArgumentCaptor<ServiceEntity> captor = ArgumentCaptor.forClass(ServiceEntity.class);
         verify(serviceRepository).save(captor.capture());
@@ -78,15 +89,17 @@ class ServiceServiceTest {
     void requiresAndTrimsServiceTitleOnCreateAndUpdate() {
         Service created = new Service();
         when(serviceRepository.save(any(ServiceEntity.class))).thenReturn(created);
-        serviceService.create(7L, null, "  Design Sprint  ", null);
+        when(taxeService.requireTax(7L, 10L)).thenReturn(10L);
+        when(unitService.validateUnit(null)).thenReturn(null);
+        serviceService.create(7L, null, 10L, null, "  Design Sprint  ", null);
         ArgumentCaptor<ServiceEntity> captor = ArgumentCaptor.forClass(ServiceEntity.class);
         verify(serviceRepository).save(captor.capture());
         assertEquals("Design Sprint", captor.getValue().getTitle());
 
         when(serviceRepository.findEntityByIdAndUserId(11L, 7L)).thenReturn(Optional.of(new ServiceEntity()));
-        assertThrows(InvalidServiceException.class, () -> serviceService.create(7L, null, " \t ", null));
-        assertThrows(InvalidServiceException.class, () -> serviceService.create(7L, null, null, null));
-        assertThrows(InvalidServiceException.class, () -> serviceService.update(7L, 11L, null, "  ", null));
+        assertThrows(InvalidServiceException.class, () -> serviceService.create(7L, null, 10L, null, " \t ", null));
+        assertThrows(InvalidServiceException.class, () -> serviceService.create(7L, null, 10L, null, null, null));
+        assertThrows(InvalidServiceException.class, () -> serviceService.update(7L, 11L, null, 10L, null, "  ", null));
     }
 
     @Test
@@ -95,7 +108,7 @@ class ServiceServiceTest {
 
         ServiceNotFoundException ex = assertThrows(
                 ServiceNotFoundException.class,
-                () -> serviceService.update(7L, 99L, null, "Title", "Desc")
+                () -> serviceService.update(7L, 99L, null, 10L, null, "Title", "Desc")
         );
 
         assertEquals("Service not found", ex.getMessage());
@@ -130,7 +143,7 @@ class ServiceServiceTest {
 
         ServiceCategoryNotFoundException ex = assertThrows(
                 ServiceCategoryNotFoundException.class,
-                () -> serviceService.create(7L, 4L, "Title", "Desc")
+                () -> serviceService.create(7L, 4L, 10L, null, "Title", "Desc")
         );
 
         assertEquals("Service category not found", ex.getMessage());
@@ -146,15 +159,38 @@ class ServiceServiceTest {
     @Test
     void updateAndPatchRejectForeignCategoryAndPermitNull() {
         ServiceEntity entity = new ServiceEntity();
+        entity.setDefaultTaxId(10L);
         when(serviceRepository.findEntityByIdAndUserId(11L, 7L)).thenReturn(Optional.of(entity));
         when(serviceCategoryRepository.findEntityByIdAndUserId(4L, 7L)).thenReturn(Optional.empty());
-        assertThrows(ServiceCategoryNotFoundException.class, () -> serviceService.update(7L, 11L, 4L, "T", "D"));
+        when(taxeService.requireTax(7L, 10L)).thenReturn(10L);
+        when(unitService.validateUnit(null)).thenReturn(null);
+        assertThrows(ServiceCategoryNotFoundException.class, () -> serviceService.update(7L, 11L, 4L, 10L, null, "T", "D"));
         assertThrows(ServiceCategoryNotFoundException.class, () -> serviceService.updateCategory(7L, 11L, 4L));
-        serviceService.update(7L, 11L, null, "T", "D");
+        serviceService.update(7L, 11L, null, 10L, null, "T", "D");
         assertNull(entity.getCategory());
         serviceService.updateCategory(7L, 11L, null);
         assertNull(entity.getCategory());
         verify(serviceRepository, org.mockito.Mockito.times(2)).save(entity);
+    }
+
+    @Test
+    void patchRequiresTaxForLegacyTaxlessService() {
+        ServiceEntity entity = new ServiceEntity();
+        entity.setDefaultTaxId(null);
+        when(serviceRepository.findEntityByIdAndUserId(11L, 7L)).thenReturn(Optional.of(entity));
+        InvalidServiceException error = assertThrows(InvalidServiceException.class,
+                () -> serviceService.updateCategory(7L, 11L, 4L));
+        assertEquals("Service tax is required", error.getMessage());
+    }
+
+    @Test
+    void createAndUpdateRequireTaxAndValidateUnitWhenProvided() {
+        ServiceEntity entity = new ServiceEntity();
+        when(serviceRepository.findEntityByIdAndUserId(11L, 7L)).thenReturn(Optional.of(entity));
+        when(unitService.validateUnit(3L)).thenThrow(new InvalidUnitException("Unit not found"));
+        assertThrows(InvalidServiceException.class, () -> serviceService.create(7L, null, null, null, "Title", null));
+        assertThrows(InvalidServiceException.class, () -> serviceService.update(7L, 11L, null, null, null, "Title", null));
+        assertThrows(InvalidUnitException.class, () -> serviceService.create(7L, null, 10L, 3L, "Title", null));
     }
 
     @Test

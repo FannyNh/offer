@@ -8,6 +8,8 @@ public class Service {
     Long userId;
     Long categoryId;
     String categoryName;
+    Long taxId;
+    Long unitId;
     String title;
     String description;
 }

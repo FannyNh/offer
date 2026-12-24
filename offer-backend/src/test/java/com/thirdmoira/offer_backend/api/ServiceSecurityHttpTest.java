@@ -2,7 +2,11 @@ package com.thirdmoira.offer_backend.api;
 
 import com.thirdmoira.offer_backend.api.security.FirebaseAuthFilter;
 import com.thirdmoira.offer_backend.data.config.security.SecurityConfig;
+import com.thirdmoira.offer_backend.data.mappers.ApiDomainTaxeMapper;
+import com.thirdmoira.offer_backend.data.mappers.ApiDomainUnitMapper;
 import com.thirdmoira.offer_backend.domain.ServiceService;
+import com.thirdmoira.offer_backend.domain.TaxeService;
+import com.thirdmoira.offer_backend.domain.UnitService;
 import com.thirdmoira.offer_backend.domain.UserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +25,10 @@ class ServiceSecurityHttpTest {
     @Autowired private MockMvc mvc;
     @MockBean private ServiceService services;
     @MockBean private UserService users;
+    @MockBean private TaxeService taxes;
+    @MockBean private UnitService units;
+    @MockBean private ApiDomainTaxeMapper taxeMapper;
+    @MockBean private ApiDomainUnitMapper unitMapper;
 
     @Test
     void realSecurityChainRejectsAnonymousRequest() throws Exception {

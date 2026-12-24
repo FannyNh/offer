@@ -25,7 +25,8 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler({EmailAlreadyExistException.class, NameAlreadyExistException.class,
-            InvalidServiceCategoryException.class, InvalidServiceException.class})
+            InvalidServiceCategoryException.class, InvalidServiceException.class,
+            InvalidTaxException.class, InvalidUnitException.class})
     public ResponseEntity<Map<String, Object>> handleBadRequestException(Exception ex) {
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)

@@ -1,14 +1,16 @@
 package com.thirdmoira.offer_backend.data;
 
-import com.thirdmoira.offer_backend.api.rest.ApiUser;
 import com.thirdmoira.offer_backend.data.entities.UserEntity;
+import com.thirdmoira.offer_backend.data.entities.UserDefaultTaxEntity;
 import com.thirdmoira.offer_backend.data.exceptions.EmailAlreadyExistException;
 import com.thirdmoira.offer_backend.data.exceptions.UserNotExistException;
 import com.thirdmoira.offer_backend.data.jpa.UserJpaRepository;
+import com.thirdmoira.offer_backend.data.jpa.UserDefaultTaxJpaRepository;
 import com.thirdmoira.offer_backend.data.mappers.EntityDomainUserMapper;
 import com.thirdmoira.offer_backend.domain.models.User;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -19,6 +21,9 @@ public class UserRepository {
     private  UserJpaRepository jpaRepository;
     @Autowired
     private EntityDomainUserMapper entityDomainUserMapper;
+    @Autowired
+    private UserDefaultTaxJpaRepository defaultTaxJpaRepository;
+    @Transactional
     public User createOrUpdate(String firstName, String lastName, String email, Long groupId, Long userId, String idpId) {
 
         UserEntity user = entityDomainUserMapper.toEntity(firstName, lastName, email, groupId,userId,idpId);
@@ -32,10 +37,29 @@ public class UserRepository {
     }
 
     private void checkUserExist(UserEntity user) {
-        Optional<UserEntity> optionalUser = jpaRepository.findById(user.getUserId());
-        if(optionalUser.isEmpty() ){
-            throw new UserNotExistException("user with id: " + user.getUserId() + "not exist");
+        if (!jpaRepository.existsById(user.getUserId())) {
+            throw new UserNotExistException("User with id: " + user.getUserId() + " does not exist");
         }
+    }
+
+    private UserDefaultTaxEntity findDefaultTax(Long userId) {
+        if (userId == null) {
+            throw new UserNotExistException("User does not exist");
+        }
+        return defaultTaxJpaRepository.findById(userId)
+                .orElseThrow(() -> new UserNotExistException("User with id: " + userId + " does not exist"));
+    }
+
+    @Transactional(readOnly = true)
+    public Long getDefaultTaxId(Long userId) {
+        return findDefaultTax(userId).getDefaultTaxId();
+    }
+
+    @Transactional
+    public void setDefaultTaxId(Long userId, Long taxId) {
+        UserDefaultTaxEntity user = findDefaultTax(userId);
+        user.setDefaultTaxId(taxId);
+        defaultTaxJpaRepository.save(user);
     }
 
     private void checkEmailExist(UserEntity user) {

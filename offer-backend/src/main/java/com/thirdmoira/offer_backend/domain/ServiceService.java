@@ -21,13 +21,24 @@ public class ServiceService {
     private ServiceRepository serviceRepository;
     @Autowired
     private ServiceCategoryRepository serviceCategoryRepository;
+    @Autowired
+    private TaxeService taxeService;
+    @Autowired
+    private UnitService unitService;
 
-    public Service create(Long userId, Long categoryId, String title, String description) {
+    public Service create(Long userId,
+                          Long categoryId,
+                          Long taxId,
+                          Long unitId,
+                          String title,
+                          String description) {
         ServiceEntity entity = new ServiceEntity();
         UserEntity user = new UserEntity();
         user.setUserId(userId);
         entity.setUser(user);
         entity.setCategory(resolveCategoryEntity(userId, categoryId));
+        entity.setDefaultTaxId(requireTax(userId, taxId));
+        entity.setUnitId(unitService.validateUnit(unitId));
         entity.setTitle(validTitle(title));
         entity.setDescription(description);
         entity.setBasePrice(BigDecimal.ZERO);
@@ -35,11 +46,19 @@ public class ServiceService {
         return serviceRepository.save(entity);
     }
 
-    public Service update(Long userId, Long serviceId, Long categoryId, String title, String description) {
+    public Service update(Long userId,
+                          Long serviceId,
+                          Long categoryId,
+                          Long taxId,
+                          Long unitId,
+                          String title,
+                          String description) {
         ServiceEntity entity = serviceRepository.findEntityByIdAndUserId(serviceId, userId)
                 .orElseThrow(() -> new ServiceNotFoundException("Service not found"));
 
         entity.setCategory(resolveCategoryEntity(userId, categoryId));
+        entity.setDefaultTaxId(requireTax(userId, taxId));
+        entity.setUnitId(unitService.validateUnit(unitId));
         entity.setTitle(validTitle(title));
         entity.setDescription(description);
         return serviceRepository.save(entity);
@@ -54,6 +73,9 @@ public class ServiceService {
     public Service updateCategory(Long userId, Long serviceId, Long categoryId) {
         ServiceEntity serviceEntity = serviceRepository.findEntityByIdAndUserId(serviceId, userId)
                 .orElseThrow(() -> new ServiceNotFoundException("Service not found"));
+        if (serviceEntity.getDefaultTaxId() == null) {
+            throw new InvalidServiceException("Service tax is required");
+        }
 
         serviceEntity.setCategory(resolveCategoryEntity(userId, categoryId));
 
@@ -82,5 +104,12 @@ public class ServiceService {
             throw new InvalidServiceException("Service title is required");
         }
         return title.strip();
+    }
+
+    private Long requireTax(Long userId, Long taxId) {
+        if (taxId == null) {
+            throw new InvalidServiceException("Service tax is required");
+        }
+        return taxeService.requireTax(userId, taxId);
     }
 }

@@ -6,6 +6,7 @@ import ErrorPage from "@/pages/ErrorPage";
 import PrivateRoute from "@/components/PrivateRoute";
 import CreateOffer from "@/pages/CreateOffer";
 import OfferDetails from "@/pages/OfferDetails";
+import Settings from "@/pages/Settings";
 
 export const router = createBrowserRouter([
     {
@@ -28,6 +29,15 @@ export const router = createBrowserRouter([
         element: (
             <PrivateRoute>
                 <Dashboard />
+            </PrivateRoute>
+        ),
+        errorElement: <ErrorPage />,
+    },
+    {
+        path: "/settings",
+        element: (
+            <PrivateRoute>
+                <Settings />
             </PrivateRoute>
         ),
         errorElement: <ErrorPage />,

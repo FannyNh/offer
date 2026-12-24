@@ -9,6 +9,8 @@ import com.thirdmoira.offer_backend.data.exceptions.ServiceCategoryInUseExceptio
 import com.thirdmoira.offer_backend.data.mappers.ApiDomainServiceCategoryMapper;
 import com.thirdmoira.offer_backend.domain.ServiceCategoryService;
 import com.thirdmoira.offer_backend.domain.ServiceService;
+import com.thirdmoira.offer_backend.domain.TaxeService;
+import com.thirdmoira.offer_backend.domain.UnitService;
 import com.thirdmoira.offer_backend.domain.UserService;
 import com.thirdmoira.offer_backend.domain.models.Service;
 import com.thirdmoira.offer_backend.domain.models.ServiceCategory;
@@ -39,6 +41,8 @@ class CategoryAndServiceHttpTest {
     private final UserService users = mock(UserService.class);
     private final ServiceCategoryRepository categoryRepository = mock(ServiceCategoryRepository.class);
     private final ServiceRepository serviceRepository = mock(ServiceRepository.class);
+    private final TaxeService taxes = mock(TaxeService.class);
+    private final UnitService units = mock(UnitService.class);
 
     @BeforeEach
     void setUp() {
@@ -47,6 +51,8 @@ class CategoryAndServiceHttpTest {
         ServiceService services = new ServiceService();
         ReflectionTestUtils.setField(services, "serviceRepository", serviceRepository);
         ReflectionTestUtils.setField(services, "serviceCategoryRepository", categoryRepository);
+        ReflectionTestUtils.setField(services, "taxeService", taxes);
+        ReflectionTestUtils.setField(services, "unitService", units);
         ServiceCategoryController categoryController = new ServiceCategoryController();
         ReflectionTestUtils.setField(categoryController, "userService", users);
         ReflectionTestUtils.setField(categoryController, "serviceCategoryService", categories);
@@ -69,6 +75,9 @@ class CategoryAndServiceHttpTest {
         User user = new User();
         user.setUserId(1L);
         when(users.getUserByUid("uid-1")).thenReturn(user);
+        when(taxes.requireTax(1L, 10L)).thenReturn(10L);
+        when(units.validateUnit(null)).thenReturn(null);
+        when(units.validateUnit(7L)).thenReturn(7L);
     }
 
     @Test
@@ -128,15 +137,19 @@ class CategoryAndServiceHttpTest {
         service.setTitle("Title");
         service.setCategoryId(3L);
         service.setCategoryName("Design");
+        service.setTaxId(10L);
         when(serviceRepository.findServicesByUserId(1L)).thenReturn(List.of(service));
-        when(serviceRepository.findEntityByIdAndUserId(11L, 1L)).thenReturn(Optional.of(new ServiceEntity()));
+        ServiceEntity ownedEntity = new ServiceEntity();
+        ownedEntity.setDefaultTaxId(10L);
+        when(serviceRepository.findEntityByIdAndUserId(11L, 1L)).thenReturn(Optional.of(ownedEntity));
         mvc.perform(get("/api/services")).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].serviceId").value(11))
                 .andExpect(jsonPath("$[0].categoryId").value(3))
-                .andExpect(jsonPath("$[0].categoryName").value("Design"));
-        mvc.perform(post("/api/services").contentType("application/json").content("{\"title\":\"T\",\"categoryId\":99}"))
+                .andExpect(jsonPath("$[0].categoryName").value("Design"))
+                .andExpect(jsonPath("$[0].taxId").value(10));
+        mvc.perform(post("/api/services").contentType("application/json").content("{\"title\":\"T\",\"taxId\":10,\"categoryId\":99}"))
                 .andExpect(status().isNotFound());
-        mvc.perform(put("/api/services/11").contentType("application/json").content("{\"title\":\"T\",\"categoryId\":99}"))
+        mvc.perform(put("/api/services/11").contentType("application/json").content("{\"title\":\"T\",\"taxId\":10,\"categoryId\":99}"))
                 .andExpect(status().isNotFound());
         mvc.perform(patch("/api/services/11/category").contentType("application/json").content("{\"categoryId\":99}"))
                 .andExpect(status().isNotFound());
@@ -156,24 +169,37 @@ class CategoryAndServiceHttpTest {
             response.setId(11L);
             response.setTitle(saved.getTitle());
             response.setDescription(saved.getDescription());
+            response.setTaxId(saved.getDefaultTaxId());
+            response.setUnitId(saved.getUnitId());
             return response;
         });
         mvc.perform(post("/api/services").contentType("application/json")
-                        .content("{\"title\":\"Created\",\"description\":\"A\",\"categoryId\":null}"))
+                        .content("{\"title\":\"Created\",\"description\":\"A\",\"categoryId\":null,\"taxId\":10}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Created"))
-                .andExpect(jsonPath("$.categoryId").doesNotExist());
+                .andExpect(jsonPath("$.categoryId").doesNotExist())
+                .andExpect(jsonPath("$.taxId").value(10))
+                .andExpect(jsonPath("$.unitId").doesNotExist());
         mvc.perform(post("/api/services").contentType("application/json")
-                        .content("{\"title\":\"  \",\"description\":\"A\",\"categoryId\":null}"))
+                        .content("{\"title\":\"  \",\"description\":\"A\",\"categoryId\":null,\"taxId\":10}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Service title is required"));
+        mvc.perform(post("/api/services").contentType("application/json")
+                        .content("{\"title\":\"Created\",\"description\":\"A\",\"categoryId\":null}"))
+                .andExpect(status().isBadRequest());
         mvc.perform(post("/api/services").contentType("application/json").content("null"))
                 .andExpect(status().isBadRequest());
         mvc.perform(put("/api/services/11").contentType("application/json")
-                        .content("{\"title\":\"Updated\",\"description\":\"B\"}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Updated"));
+                        .content("{\"title\":\"Updated\",\"description\":\"B\",\"taxId\":10,\"unitId\":7}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Updated"))
+                .andExpect(jsonPath("$.taxId").value(10))
+                .andExpect(jsonPath("$.unitId").value(7));
         mvc.perform(patch("/api/services/11/category").contentType("application/json").content("{\"categoryId\":null}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.serviceId").value(11))
                 .andExpect(jsonPath("$.categoryId").doesNotExist());
+        entity.setDefaultTaxId(null);
+        mvc.perform(patch("/api/services/11/category").contentType("application/json").content("{\"categoryId\":null}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Service tax is required"));
         mvc.perform(patch("/api/services/11/category").contentType("application/json").content("null"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(categoryRepository);
@@ -206,8 +232,8 @@ class CategoryAndServiceHttpTest {
                 post("/api/service-categories").contentType("application/json").content("{\"name\":\"X\"}"),
                 put("/api/service-categories/1").contentType("application/json").content("{\"name\":\"X\"}"),
                 delete("/api/service-categories/1"), get("/api/services"),
-                post("/api/services").contentType("application/json").content("{}"),
-                put("/api/services/1").contentType("application/json").content("{}"),
+                post("/api/services").contentType("application/json").content("{\"title\":\"X\",\"taxId\":1}"),
+                put("/api/services/1").contentType("application/json").content("{\"title\":\"X\",\"taxId\":1}"),
                 patch("/api/services/1/category").contentType("application/json").content("{}"),
                 delete("/api/services/1"));
         for (MockHttpServletRequestBuilder request : requests) {
