@@ -157,6 +157,15 @@ CREATE TABLE IF NOT EXISTS offer_documents (
     created_at TIMESTAMP DEFAULT now()
 );
 
+-- Existing installations already have taxes and services; do not rewrite tax rates
+-- or invent taxes for historical services.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS default_tax_id INT;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_taxes_id_user ON taxes (id, user_id);
+CREATE INDEX IF NOT EXISTS idx_taxes_user ON taxes (user_id);
+ALTER TABLE taxes
+    DROP CONSTRAINT IF EXISTS ck_taxes_user_required,
+    ADD CONSTRAINT ck_taxes_user_required CHECK (user_id IS NOT NULL) NOT VALID;
+
 -- =====================================================================
 -- Foreign Keys (idempotent, safe for Spring Boot)
 -- =====================================================================
@@ -176,7 +185,12 @@ ALTER TABLE service_categories ADD CONSTRAINT fk_service_category_user
 
 ALTER TABLE taxes DROP CONSTRAINT IF EXISTS fk_tax_user;
 ALTER TABLE taxes ADD CONSTRAINT fk_tax_user
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE NOT VALID;
+
+ALTER TABLE users
+    DROP CONSTRAINT IF EXISTS fk_user_default_tax,
+    ADD CONSTRAINT fk_user_default_tax
+        FOREIGN KEY (default_tax_id, id) REFERENCES taxes(id, user_id) NOT VALID;
 
 ALTER TABLE services DROP CONSTRAINT IF EXISTS fk_service_user;
 ALTER TABLE services ADD CONSTRAINT fk_service_user
@@ -190,9 +204,14 @@ ALTER TABLE services DROP CONSTRAINT IF EXISTS fk_service_unit;
 ALTER TABLE services ADD CONSTRAINT fk_service_unit
     FOREIGN KEY (unit_id) REFERENCES units(id);
 
-ALTER TABLE services DROP CONSTRAINT IF EXISTS fk_service_tax;
-ALTER TABLE services ADD CONSTRAINT fk_service_tax
-    FOREIGN KEY (default_tax_id) REFERENCES taxes(id);
+-- Nullable taxes preserve legacy services; newly created services must be
+-- required to have a tax by the application.
+ALTER TABLE services
+    DROP CONSTRAINT IF EXISTS ck_service_tax_owner,
+    ADD CONSTRAINT ck_service_tax_owner CHECK (default_tax_id IS NULL OR user_id IS NOT NULL) NOT VALID,
+    DROP CONSTRAINT IF EXISTS fk_service_tax,
+    ADD CONSTRAINT fk_service_tax
+        FOREIGN KEY (default_tax_id, user_id) REFERENCES taxes(id, user_id) NOT VALID;
 
 ALTER TABLE offers DROP CONSTRAINT IF EXISTS fk_offer_user;
 ALTER TABLE offers ADD CONSTRAINT fk_offer_user

@@ -2,56 +2,129 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
     createService,
     createServiceCategory,
+    createServiceTax,
+    createServiceUnit,
     deleteServiceCategory,
+    getDefaultServiceTax,
     getServiceCategories,
+    getServiceTaxes,
+    getServiceUnits,
     getServices,
     updateService,
+    updateServiceTax,
     updateServiceCategory,
     updateCategory as renameServiceCategory,
 } from "@/api/serviceApi";
-import type { ServiceCategory, ServiceEditView } from "@/types/offer";
+import type { ServiceCategory, ServiceEditView, ServiceTax, ServiceUnit } from "@/types/offer";
 
 type DialogState =
     | { type: "category"; mode: "create"; name: string }
     | { type: "category"; mode: "edit"; id: number; name: string }
+    | { type: "tax"; id: number; name: string; rate: string }
     | { type: "delete-category"; id: number; name: string }
-    | { type: "service"; mode: "create"; title: string; description: string; categoryId: string }
-    | { type: "service"; mode: "edit"; id: number; title: string; description: string; categoryId: string };
+    | {
+        type: "service";
+        mode: "create";
+        dialogInstanceId: number;
+        title: string;
+        description: string;
+        categoryId: string;
+        taxId: string;
+        unitId: string;
+        newTaxName: string;
+        newTaxRate: string;
+        newUnitCode: string;
+        newUnitLabel: string;
+    }
+    | {
+        type: "service";
+        mode: "edit";
+        id: number;
+        dialogInstanceId: number;
+        title: string;
+        description: string;
+        categoryId: string;
+        taxId: string;
+        unitId: string;
+        newTaxName: string;
+        newTaxRate: string;
+        newUnitCode: string;
+        newUnitLabel: string;
+    };
+
+type ServiceDialogState = Extract<DialogState, { type: "service" }>;
 
 const panelClass = "rounded-xl border border-purple-200 bg-white p-5 shadow-sm dark:border-purple-700 dark:bg-purple-900";
 const buttonClass = "rounded-lg bg-orange-500 px-4 py-2 font-semibold text-white hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-60";
 const secondaryButtonClass = "rounded-lg border border-purple-300 px-4 py-2 font-semibold text-purple-800 hover:bg-purple-100 dark:border-purple-600 dark:text-purple-100 dark:hover:bg-purple-800";
 const fieldClass = "w-full rounded-lg border border-purple-300 bg-white px-3 py-2 text-purple-900 focus:outline-none focus:ring-2 focus:ring-orange-400 dark:border-purple-600 dark:bg-purple-800 dark:text-white";
 
+const formatTaxLabel = (tax: ServiceTax): string => {
+    const name = tax.name?.trim() ? tax.name : "Taxe sans nom";
+    return `${name} (${tax.rate} %)`;
+};
+
+const formatUnitLabel = (unit: ServiceUnit): string => `${unit.label} (${unit.code})`;
+
+const isSameServiceDialog = (left: ServiceDialogState, right: ServiceDialogState): boolean => {
+    return left.dialogInstanceId === right.dialogInstanceId;
+};
+
 const ServiceCatalog = () => {
     const [categories, setCategories] = useState<ServiceCategory[]>([]);
     const [services, setServices] = useState<ServiceEditView[]>([]);
+    const [taxes, setTaxes] = useState<ServiceTax[]>([]);
+    const [units, setUnits] = useState<ServiceUnit[]>([]);
+    const [defaultTaxId, setDefaultTaxId] = useState<number | null>(null);
+    const [defaultTaxWarning, setDefaultTaxWarning] = useState("");
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState("");
     const [actionError, setActionError] = useState("");
     const [notice, setNotice] = useState("");
     const [dialog, setDialog] = useState<DialogState | null>(null);
     const [saving, setSaving] = useState(false);
+    const [savingInlineTaxCount, setSavingInlineTaxCount] = useState(0);
+    const [savingInlineUnitCount, setSavingInlineUnitCount] = useState(0);
     const [savingServiceIds, setSavingServiceIds] = useState<Set<number>>(() => new Set());
     const dialogPanelRef = useRef<HTMLElement>(null);
     const previousDialogFocusKey = useRef<string | null>(null);
+    const serviceDialogInstanceRef = useRef(0);
 
     const dialogFocusKey = dialog === null
         ? null
         : dialog.type === "delete-category"
             ? `delete-category:${dialog.id}`
-            : `${dialog.type}:${dialog.mode}:${dialog.mode === "edit" ? dialog.id : "new"}`;
+            : dialog.type === "tax"
+                ? `tax:${dialog.id}`
+                : `${dialog.type}:${dialog.mode}:${dialog.mode === "edit" ? dialog.id : "new"}`;
+    const savingInlineTax = savingInlineTaxCount > 0;
+    const savingInlineUnit = savingInlineUnitCount > 0;
 
     const loadCatalog = useCallback(async () => {
         setLoading(true);
         setLoadError("");
+        setDefaultTaxWarning("");
         try {
-            const [nextCategories, nextServices] = await Promise.all([
+            const [nextCategories, nextServices, nextTaxes, nextUnits, nextDefaultTax] = await Promise.all([
                 getServiceCategories(),
                 getServices(),
+                getServiceTaxes(),
+                getServiceUnits(),
+                getDefaultServiceTax(),
             ]);
             setCategories(nextCategories);
             setServices(nextServices);
+            setTaxes(nextTaxes);
+            setUnits(nextUnits);
+            if (nextDefaultTax.taxId !== null && (typeof nextDefaultTax.taxId !== "number" || !Number.isInteger(nextDefaultTax.taxId))) {
+                throw new Error("Réponse invalide pour la taxe par défaut.");
+            }
+            if (nextDefaultTax.taxId !== null && !nextTaxes.some(tax => tax.id === nextDefaultTax.taxId)) {
+                setDefaultTaxId(null);
+                setDefaultTaxWarning(`La taxe par défaut configurée (ID ${nextDefaultTax.taxId}) n'est plus disponible. Sélectionnez une taxe pour ce service.`);
+            } else {
+                setDefaultTaxId(nextDefaultTax.taxId);
+            }
         } catch (error) {
             setLoadError(error instanceof Error ? error.message : "Impossible de charger le catalogue.");
         } finally {
@@ -86,18 +159,52 @@ const ServiceCatalog = () => {
 
     const openCreateService = () => {
         setActionError("");
-        setDialog({ type: "service", mode: "create", title: "", description: "", categoryId: "" });
+        const dialogInstanceId = serviceDialogInstanceRef.current + 1;
+        serviceDialogInstanceRef.current = dialogInstanceId;
+        setDialog({
+            type: "service",
+            mode: "create",
+            dialogInstanceId,
+            title: "",
+            description: "",
+            categoryId: "",
+            taxId: defaultTaxId === null ? "" : String(defaultTaxId),
+            unitId: "",
+            newTaxName: "",
+            newTaxRate: "",
+            newUnitCode: "",
+            newUnitLabel: "",
+        });
+    };
+
+    const openEditTax = (tax: ServiceTax) => {
+        setActionError("");
+        setDialog({
+            type: "tax",
+            id: tax.id,
+            name: tax.name ?? "",
+            rate: String(tax.rate),
+        });
     };
 
     const openEditService = (service: ServiceEditView) => {
         setActionError("");
+        const dialogInstanceId = serviceDialogInstanceRef.current + 1;
+        serviceDialogInstanceRef.current = dialogInstanceId;
         setDialog({
             type: "service",
             mode: "edit",
             id: service.serviceId,
+            dialogInstanceId,
             title: service.title,
             description: service.description ?? "",
             categoryId: service.categoryId === null ? "" : String(service.categoryId),
+            taxId: service.taxId === null ? "" : String(service.taxId),
+            unitId: service.unitId === null ? "" : String(service.unitId),
+            newTaxName: "",
+            newTaxRate: "",
+            newUnitCode: "",
+            newUnitLabel: "",
         });
     };
 
@@ -149,6 +256,106 @@ const ServiceCatalog = () => {
         }
     };
 
+    const handleTaxSubmit = async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (dialog?.type !== "tax") return;
+        const rate = Number(dialog.rate);
+        if (!dialog.rate.trim() || Number.isNaN(rate)) {
+            setActionError("Le taux de taxe est obligatoire.");
+            return;
+        }
+        if (rate < 0) {
+            setActionError("Le taux de taxe doit être positif.");
+            return;
+        }
+
+        setSaving(true);
+        setActionError("");
+        try {
+            const updated = await updateServiceTax(dialog.id, {
+                name: dialog.name.trim() || null,
+                rate,
+            });
+            setTaxes(current => current.map(tax => tax.id === updated.id ? updated : tax));
+            setNotice("Taxe modifiée. La mise à jour s'applique à tous les services qui utilisent cette taxe.");
+            setDialog(null);
+        } catch (error) {
+            setActionError(error instanceof Error ? error.message : "Impossible de modifier la taxe.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleInlineTaxCreate = async () => {
+        if (dialog?.type !== "service") return;
+        const sourceDialog = dialog;
+        const rate = Number(dialog.newTaxRate);
+        if (!dialog.newTaxRate.trim() || Number.isNaN(rate)) {
+            setActionError("Le taux de taxe est obligatoire.");
+            return;
+        }
+        if (rate < 0) {
+            setActionError("Le taux de taxe doit être positif.");
+            return;
+        }
+
+        setSavingInlineTaxCount(current => current + 1);
+        setActionError("");
+        try {
+            const created = await createServiceTax({
+                name: dialog.newTaxName.trim() || null,
+                rate,
+            });
+            setTaxes(current => current.some(tax => tax.id === created.id) ? current : [...current, created]);
+            setDialog(current => {
+                if (current?.type !== "service" || !isSameServiceDialog(current, sourceDialog)) return current;
+                return {
+                    ...current,
+                    taxId: String(created.id),
+                    newTaxName: "",
+                    newTaxRate: "",
+                };
+            });
+            setNotice("Taxe créée et sélectionnée.");
+        } catch (error) {
+            setActionError(error instanceof Error ? error.message : "Impossible de créer la taxe.");
+        } finally {
+            setSavingInlineTaxCount(current => Math.max(0, current - 1));
+        }
+    };
+
+    const handleInlineUnitCreate = async () => {
+        if (dialog?.type !== "service") return;
+        const sourceDialog = dialog;
+        const code = dialog.newUnitCode.trim();
+        const label = dialog.newUnitLabel.trim();
+        if (!code || !label) {
+            setActionError("Le code et le libellé de l'unité sont obligatoires.");
+            return;
+        }
+
+        setSavingInlineUnitCount(current => current + 1);
+        setActionError("");
+        try {
+            const created = await createServiceUnit({ code, label });
+            setUnits(current => current.some(unit => unit.id === created.id) ? current : [...current, created]);
+            setDialog(current => {
+                if (current?.type !== "service" || !isSameServiceDialog(current, sourceDialog)) return current;
+                return {
+                    ...current,
+                    unitId: String(created.id),
+                    newUnitCode: "",
+                    newUnitLabel: "",
+                };
+            });
+            setNotice("Unité créée et sélectionnée.");
+        } catch (error) {
+            setActionError(error instanceof Error ? error.message : "Impossible de créer l'unité.");
+        } finally {
+            setSavingInlineUnitCount(current => Math.max(0, current - 1));
+        }
+    };
+
     const handleServiceSubmit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         if (dialog?.type !== "service") return;
@@ -157,11 +364,28 @@ const ServiceCatalog = () => {
             setActionError("Le nom du service est obligatoire.");
             return;
         }
+        if (!dialog.taxId) {
+            setActionError("La taxe est obligatoire.");
+            return;
+        }
+
+        const parsedTaxId = Number(dialog.taxId);
+        if (!taxes.some(tax => tax.id === parsedTaxId)) {
+            setActionError("La taxe sélectionnée est invalide.");
+            return;
+        }
+        const parsedUnitId = dialog.unitId === "" ? null : Number(dialog.unitId);
+        if (parsedUnitId !== null && !units.some(unit => unit.id === parsedUnitId)) {
+            setActionError("L'unité sélectionnée est invalide.");
+            return;
+        }
 
         const payload = {
             title,
             description: dialog.description.trim() || null,
             categoryId: dialog.categoryId === "" ? null : Number(dialog.categoryId),
+            taxId: parsedTaxId,
+            unitId: parsedUnitId,
         };
         setSaving(true);
         setActionError("");
@@ -262,36 +486,73 @@ const ServiceCatalog = () => {
                         )}
                     </section>
 
+                    <section className={panelClass} aria-labelledby="taxes-title">
+                        <h3 id="taxes-title" className="mb-3 text-lg font-semibold">Taxes</h3>
+                        <p className="mb-3 text-sm text-purple-700 dark:text-purple-200">
+                            Une taxe est partagée : toute modification impacte tous les services qui l&apos;utilisent.
+                            La taxe par défaut reste inchangée.
+                        </p>
+                        {taxes.length === 0 ? (
+                            <p className="text-sm text-purple-700 dark:text-purple-200">Aucune taxe enregistrée.</p>
+                        ) : (
+                            <ul className="space-y-2">
+                                {taxes.map(tax => (
+                                    <li key={tax.id} className="flex items-center justify-between gap-3 rounded-lg border border-purple-100 p-3 dark:border-purple-700">
+                                        <span className="break-words font-medium">{formatTaxLabel(tax)}</span>
+                                        <button
+                                            type="button"
+                                            className={secondaryButtonClass}
+                                            onClick={() => openEditTax(tax)}
+                                            aria-label={`Modifier taxe ${formatTaxLabel(tax)}`}
+                                        >
+                                            Modifier
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </section>
+
                     <section className={panelClass} aria-labelledby="services-title">
                         <h3 id="services-title" className="mb-3 text-lg font-semibold">Services</h3>
                         {services.length === 0 ? (
                             <p className="text-sm text-purple-700 dark:text-purple-200">Aucun service enregistré.</p>
                         ) : (
                             <ul className="space-y-3">
-                                {services.map(service => (
-                                    <li key={service.serviceId} className="rounded-lg border border-purple-100 p-3 dark:border-purple-700">
-                                        <div className="flex items-start justify-between gap-3">
-                                            <div>
-                                                <h4 className="font-semibold">{service.title}</h4>
-                                                {service.description && <p className="mt-1 text-sm text-purple-700 dark:text-purple-200">{service.description}</p>}
+                                {services.map(service => {
+                                    const serviceTax = service.taxId === null ? null : taxes.find(tax => tax.id === service.taxId);
+                                    const serviceUnit = service.unitId === null ? null : units.find(unit => unit.id === service.unitId);
+                                    return (
+                                        <li key={service.serviceId} className="rounded-lg border border-purple-100 p-3 dark:border-purple-700">
+                                            <div className="flex items-start justify-between gap-3">
+                                                <div>
+                                                    <h4 className="font-semibold">{service.title}</h4>
+                                                    {service.description && <p className="mt-1 text-sm text-purple-700 dark:text-purple-200">{service.description}</p>}
+                                                    <p className="mt-2 text-xs text-purple-700 dark:text-purple-200">
+                                                        Taxe : {serviceTax ? formatTaxLabel(serviceTax) : "Non définie (service historique)"}
+                                                    </p>
+                                                    <p className="text-xs text-purple-700 dark:text-purple-200">
+                                                        Unité : {serviceUnit ? formatUnitLabel(serviceUnit) : "Aucune"}
+                                                    </p>
+                                                </div>
+                                                <button type="button" className={secondaryButtonClass} onClick={() => openEditService(service)} aria-label={`Modifier ${service.title}`}>
+                                                    Modifier
+                                                </button>
                                             </div>
-                                            <button type="button" className={secondaryButtonClass} onClick={() => openEditService(service)} aria-label={`Modifier ${service.title}`}>
-                                                Modifier
-                                            </button>
-                                        </div>
-                                        <label className="mt-3 block text-sm font-medium" htmlFor={`service-category-${service.serviceId}`}>Catégorie</label>
-                                        <select
-                                            id={`service-category-${service.serviceId}`}
-                                            className={`${fieldClass} mt-1`}
-                                            value={service.categoryId ?? ""}
-                                            disabled={savingServiceIds.has(service.serviceId)}
-                                            onChange={event => void handleServiceCategoryChange(service, event.target.value ? Number(event.target.value) : null)}
-                                        >
-                                            <option value="">Sans catégorie</option>
-                                            {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
-                                        </select>
-                                    </li>
-                                ))}
+                                            <label className="mt-3 block text-sm font-medium" htmlFor={`service-category-${service.serviceId}`}>Catégorie</label>
+                                            <select
+                                                id={`service-category-${service.serviceId}`}
+                                                className={`${fieldClass} mt-1`}
+                                                value={service.categoryId ?? ""}
+                                                disabled={savingServiceIds.has(service.serviceId)}
+                                                onChange={event => void handleServiceCategoryChange(service, event.target.value ? Number(event.target.value) : null)}
+                                            >
+                                                <option value="">Sans catégorie</option>
+                                                {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+                                            </select>
+                                        </li>
+                                    );
+                                })}
                             </ul>
                         )}
                     </section>
@@ -302,7 +563,7 @@ const ServiceCatalog = () => {
                 <div
                     className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
                     onMouseDown={event => {
-                        if (event.target === event.currentTarget && !saving) setDialog(null);
+                        if (event.target === event.currentTarget && !saving && !savingInlineTax && !savingInlineUnit) setDialog(null);
                     }}
                 >
                     <section
@@ -312,7 +573,7 @@ const ServiceCatalog = () => {
                         ref={dialogPanelRef}
                         tabIndex={-1}
                         onKeyDown={event => {
-                            if (event.key === "Escape" && !saving) setDialog(null);
+                            if (event.key === "Escape" && !saving && !savingInlineTax && !savingInlineUnit) setDialog(null);
                         }}
                         className="w-full max-w-lg rounded-xl bg-white p-6 text-purple-900 shadow-xl dark:bg-purple-900 dark:text-purple-100"
                     >
@@ -342,6 +603,39 @@ const ServiceCatalog = () => {
                                     maxLength={255}
                                     required
                                     onChange={event => setDialog({ ...dialog, name: event.target.value })}
+                                />
+                                {actionError && <p className="mt-2 text-sm text-red-700 dark:text-red-300" role="alert">{actionError}</p>}
+                                <div className="mt-6 flex justify-end gap-2">
+                                    <button type="button" className={secondaryButtonClass} onClick={() => setDialog(null)} disabled={saving}>Annuler</button>
+                                    <button type="submit" className={buttonClass} disabled={saving}>{saving ? "Enregistrement..." : "Enregistrer"}</button>
+                                </div>
+                            </form>
+                        ) : dialog.type === "tax" ? (
+                            <form noValidate onSubmit={event => void handleTaxSubmit(event)}>
+                                <h3 id="catalog-dialog-title" className="text-xl font-bold">Modifier la taxe</h3>
+                                <p className="mt-2 text-sm text-purple-700 dark:text-purple-200">
+                                    Cette taxe est partagée : les services liés utiliseront immédiatement cette mise à jour.
+                                    La taxe par défaut n&apos;est pas modifiée.
+                                </p>
+                                <label className="mt-4 block text-sm font-semibold" htmlFor="tax-name">Nom (optionnel)</label>
+                                <input
+                                    autoFocus
+                                    id="tax-name"
+                                    className={`${fieldClass} mt-1`}
+                                    value={dialog.name}
+                                    maxLength={255}
+                                    onChange={event => setDialog({ ...dialog, name: event.target.value })}
+                                />
+                                <label className="mt-4 block text-sm font-semibold" htmlFor="tax-rate">Taux (%)</label>
+                                <input
+                                    id="tax-rate"
+                                    className={`${fieldClass} mt-1`}
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={dialog.rate}
+                                    onChange={event => setDialog({ ...dialog, rate: event.target.value })}
+                                    required
                                 />
                                 {actionError && <p className="mt-2 text-sm text-red-700 dark:text-red-300" role="alert">{actionError}</p>}
                                 <div className="mt-6 flex justify-end gap-2">
@@ -380,6 +674,99 @@ const ServiceCatalog = () => {
                                     <option value="">Sans catégorie</option>
                                     {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
                                 </select>
+
+                                <label className="mt-4 block text-sm font-semibold" htmlFor="service-tax">Taxe</label>
+                                <select
+                                    id="service-tax"
+                                    className={`${fieldClass} mt-1`}
+                                    value={dialog.taxId}
+                                    onChange={event => setDialog({ ...dialog, taxId: event.target.value })}
+                                >
+                                    <option value="">Sélectionner une taxe</option>
+                                    {taxes.map(tax => <option key={tax.id} value={tax.id}>{formatTaxLabel(tax)}</option>)}
+                                </select>
+                                {dialog.mode === "create" && defaultTaxWarning && !dialog.taxId && (
+                                    <p className="mt-2 text-sm text-amber-700 dark:text-amber-300" role="alert">{defaultTaxWarning}</p>
+                                )}
+
+                                <fieldset className="mt-3 rounded-lg border border-purple-200 p-3 dark:border-purple-700">
+                                    <legend className="px-1 text-sm font-semibold">Créer une taxe</legend>
+                                    <div className="grid gap-2 md:grid-cols-2">
+                                        <div>
+                                            <label className="block text-sm" htmlFor="inline-tax-name">Nom (optionnel)</label>
+                                            <input
+                                                id="inline-tax-name"
+                                                className={`${fieldClass} mt-1`}
+                                                value={dialog.newTaxName}
+                                                onChange={event => setDialog({ ...dialog, newTaxName: event.target.value })}
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm" htmlFor="inline-tax-rate">Taux (%)</label>
+                                            <input
+                                                id="inline-tax-rate"
+                                                className={`${fieldClass} mt-1`}
+                                                type="number"
+                                                min="0"
+                                                step="0.01"
+                                                value={dialog.newTaxRate}
+                                                onChange={event => setDialog({ ...dialog, newTaxRate: event.target.value })}
+                                            />
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className="mt-3 rounded-lg border border-purple-300 px-3 py-2 font-semibold text-purple-800 hover:bg-purple-100 disabled:opacity-60 dark:border-purple-600 dark:text-purple-100 dark:hover:bg-purple-800"
+                                        onClick={() => void handleInlineTaxCreate()}
+                                        disabled={savingInlineTax}
+                                    >
+                                        {savingInlineTax ? "Création taxe..." : "Créer cette taxe"}
+                                    </button>
+                                </fieldset>
+
+                                <label className="mt-4 block text-sm font-semibold" htmlFor="service-unit">Unité (optionnel)</label>
+                                <select
+                                    id="service-unit"
+                                    className={`${fieldClass} mt-1`}
+                                    value={dialog.unitId}
+                                    onChange={event => setDialog({ ...dialog, unitId: event.target.value })}
+                                >
+                                    <option value="">Aucune unité</option>
+                                    {units.map(unit => <option key={unit.id} value={unit.id}>{formatUnitLabel(unit)}</option>)}
+                                </select>
+
+                                <fieldset className="mt-3 rounded-lg border border-purple-200 p-3 dark:border-purple-700">
+                                    <legend className="px-1 text-sm font-semibold">Créer une unité</legend>
+                                    <div className="grid gap-2 md:grid-cols-2">
+                                        <div>
+                                            <label className="block text-sm" htmlFor="inline-unit-code">Code</label>
+                                            <input
+                                                id="inline-unit-code"
+                                                className={`${fieldClass} mt-1`}
+                                                value={dialog.newUnitCode}
+                                                onChange={event => setDialog({ ...dialog, newUnitCode: event.target.value })}
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm" htmlFor="inline-unit-label">Libellé</label>
+                                            <input
+                                                id="inline-unit-label"
+                                                className={`${fieldClass} mt-1`}
+                                                value={dialog.newUnitLabel}
+                                                onChange={event => setDialog({ ...dialog, newUnitLabel: event.target.value })}
+                                            />
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className="mt-3 rounded-lg border border-purple-300 px-3 py-2 font-semibold text-purple-800 hover:bg-purple-100 disabled:opacity-60 dark:border-purple-600 dark:text-purple-100 dark:hover:bg-purple-800"
+                                        onClick={() => void handleInlineUnitCreate()}
+                                        disabled={savingInlineUnit}
+                                    >
+                                        {savingInlineUnit ? "Création unité..." : "Créer cette unité"}
+                                    </button>
+                                </fieldset>
+
                                 {actionError && <p className="mt-2 text-sm text-red-700 dark:text-red-300" role="alert">{actionError}</p>}
                                 <div className="mt-6 flex justify-end gap-2">
                                     <button type="button" className={secondaryButtonClass} onClick={() => setDialog(null)} disabled={saving}>Annuler</button>

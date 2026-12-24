@@ -42,12 +42,20 @@ const Dashboard = () => {
             <h1 className="text-3xl mb-4">Dashboard</h1>
             <p>Bienvenue, {user?.displayName || user?.email || "Utilisateur"} !</p>
 
-            <button
-                onClick={handleLogout}
-                className="mt-4 bg-red-600 text-white px-4 py-2 rounded"
-            >
-                Déconnexion
-            </button>
+            <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                    onClick={handleLogout}
+                    className="bg-red-600 text-white px-4 py-2 rounded"
+                >
+                    Déconnexion
+                </button>
+                <button
+                    onClick={() => navigate("/settings")}
+                    className="rounded border border-purple-300 px-4 py-2 font-semibold text-purple-800 hover:bg-purple-100"
+                >
+                    Paramètres
+                </button>
+            </div>
             <div className="mt-6">
                 <div className="flex items-center justify-between mb-3">
                     <button

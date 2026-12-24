@@ -56,10 +56,14 @@ class ServiceControllerTest {
         created.setDescription("5-day workshop");
         created.setCategoryId(2L);
         created.setCategoryName("Design");
-        when(serviceService.create(7L, 2L, "Design Sprint", "5-day workshop")).thenReturn(created);
+        created.setTaxId(21L);
+        created.setUnitId(6L);
+        when(serviceService.create(7L, 2L, 21L, 6L, "Design Sprint", "5-day workshop")).thenReturn(created);
 
         ApiCreateOrUpdateServiceRequest request = new ApiCreateOrUpdateServiceRequest();
         request.setCategoryId(2L);
+        request.setTaxId(21L);
+        request.setUnitId(6L);
         request.setTitle("Design Sprint");
         request.setDescription("5-day workshop");
 
@@ -70,6 +74,8 @@ class ServiceControllerTest {
         assertEquals("5-day workshop", response.getDescription());
         assertEquals(2L, response.getCategoryId());
         assertEquals("Design", response.getCategoryName());
+        assertEquals(21L, response.getTaxId());
+        assertEquals(6L, response.getUnitId());
     }
 
     @Test
@@ -88,10 +94,14 @@ class ServiceControllerTest {
         updated.setDescription("System audit");
         updated.setCategoryId(3L);
         updated.setCategoryName("Consulting");
-        when(serviceService.update(7L, 11L, 3L, "Architecture Review", "System audit")).thenReturn(updated);
+        updated.setTaxId(31L);
+        updated.setUnitId(8L);
+        when(serviceService.update(7L, 11L, 3L, 31L, 8L, "Architecture Review", "System audit")).thenReturn(updated);
 
         ApiCreateOrUpdateServiceRequest request = new ApiCreateOrUpdateServiceRequest();
         request.setCategoryId(3L);
+        request.setTaxId(31L);
+        request.setUnitId(8L);
         request.setTitle("Architecture Review");
         request.setDescription("System audit");
 
@@ -102,6 +112,8 @@ class ServiceControllerTest {
         assertEquals("System audit", response.getDescription());
         assertEquals(3L, response.getCategoryId());
         assertEquals("Consulting", response.getCategoryName());
+        assertEquals(31L, response.getTaxId());
+        assertEquals(8L, response.getUnitId());
     }
 
     @Test
@@ -160,4 +172,3 @@ class ServiceControllerTest {
         assertEquals("Authentication required", ex.getMessage());
     }
 }
-

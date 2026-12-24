@@ -1,9 +1,14 @@
 import { getAuth } from "firebase/auth";
 import type {
+    DefaultTaxResponse,
     ServiceCategory,
     ServiceCategoryAssignment,
     ServiceEditView,
     ServiceRequest,
+    ServiceTax,
+    ServiceUnit,
+    TaxRequest,
+    UnitRequest,
 } from "@/types/offer";
 
 const OFFER_API_URL = import.meta.env.VITE_API_OFFER_URL;
@@ -132,4 +137,34 @@ export const updateServiceCategory = (
     request(`/api/services/${serviceId}/category`, {
         method: "PATCH",
         body: JSON.stringify({ categoryId }),
+    });
+
+export const getServiceTaxes = (): Promise<ServiceTax[]> => request("/api/services/taxes");
+
+export const createServiceTax = (payload: TaxRequest): Promise<ServiceTax> =>
+    request("/api/services/taxes", {
+        method: "POST",
+        body: JSON.stringify(payload),
+    });
+
+export const updateServiceTax = (taxId: number, payload: TaxRequest): Promise<ServiceTax> =>
+    request(`/api/services/taxes/${taxId}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+    });
+
+export const getServiceUnits = (): Promise<ServiceUnit[]> => request("/api/services/units");
+
+export const createServiceUnit = (payload: UnitRequest): Promise<ServiceUnit> =>
+    request("/api/services/units", {
+        method: "POST",
+        body: JSON.stringify(payload),
+    });
+
+export const getDefaultServiceTax = (): Promise<DefaultTaxResponse> => request("/api/services/default-tax");
+
+export const updateDefaultServiceTax = (taxId: number | null): Promise<DefaultTaxResponse> =>
+    request("/api/services/default-tax", {
+        method: "PUT",
+        body: JSON.stringify({ taxId }),
     });

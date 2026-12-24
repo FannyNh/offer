@@ -10,5 +10,6 @@ public interface EntityDomainServiceMapper {
     @Mapping(source = "user.userId", target = "userId")
     @Mapping(source = "category.id", target = "categoryId")
     @Mapping(source = "category.name", target = "categoryName")
+    @Mapping(source = "defaultTaxId", target = "taxId")
     Service toDomain(ServiceEntity entity);
 }
